@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+<meta name="theme-color" content="#A13D2B" />
+<link rel="manifest" href="manifest.json" />
+<link rel="icon" href="icon-192.png" />
+<link rel="apple-touch-icon" href="icon-192.png" />
+<title>Kirana Khata</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap');
+
+:root{
+  --paper:#F3E9D2; --card:#FBF5E6; --ink:#2B2420; --ink-muted:#8A7A5C;
+  --red:#A13D2B; --red-dark:#832F21; --green:#3E6B4F; --green-dark:#2F5340;
+  --gold:#BE8A2E; --line:#D8C79E;
+}
+*{box-sizing:border-box;}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:'Inter',system-ui,sans-serif;}
+#shell{max-width:480px;margin:0 auto;min-height:100vh;position:relative;padding-left:30px;}
+.spine{position:absolute;left:0;top:0;bottom:0;width:14px;background:var(--red);}
+.spine2{position:absolute;left:14px;top:0;bottom:0;width:2px;background:var(--red-dark);}
+.dot{position:absolute;left:6px;width:3px;height:3px;border-radius:999px;background:rgba(0,0,0,.25);}
+h1{font-family:'Fraunces',serif;font-size:28px;font-weight:700;margin:0;}
+.sub{color:var(--ink-muted);font-size:13px;margin-top:2px;}
+.card{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:14px 16px;}
+.label{font-size:11px;letter-spacing:1px;color:var(--ink-muted);text-transform:uppercase;}
+.mono{font-family:'JetBrains Mono',monospace;font-weight:700;}
+input[type=text],input[type=number],input[type=date],input[type=tel]{
+  width:100%;border:1px solid var(--line);border-radius:4px;padding:9px 10px;
+  font-size:14px;margin-bottom:8px;background:#fff;color:var(--ink);font-family:inherit;
+}
+button{cursor:pointer;font-family:inherit;}
+.btn{border:none;border-radius:5px;padding:10px 0;font-size:14px;font-weight:600;width:100%;}
+.btn-red{background:var(--red);color:#fff;}
+.btn-green{background:var(--green);color:#fff;}
+.btn-outline-green{background:transparent;color:var(--green-dark);border:1px solid var(--green);}
+.btn-ink{background:var(--ink);color:var(--paper);}
+.btn-gold{background:var(--gold);color:#2B2420;font-weight:700;}
+.btn-ghost{background:transparent;color:var(--ink-muted);border:1px solid var(--line);}
+.row-btn{width:100%;text-align:left;background:none;border:none;border-bottom:1px dotted var(--line);
+  padding:14px 2px;display:flex;align-items:center;justify-content:space-between;}
+.fixed-bottom{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:center;}
+.fixed-bottom-inner{max-width:480px;width:100%;padding:0 5px 18px 44px;}
+.toast{position:fixed;top:16px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--paper);
+  padding:8px 16px;border-radius:6px;font-size:13px;z-index:50;box-shadow:0 4px 14px rgba(0,0,0,.3);}
+.link-btn{background:none;border:none;color:var(--ink-muted);font-size:12px;text-decoration:underline;}
+.pb{padding-bottom:100px;}
+</style>
+</head>
+<body>
+<div id="shell">
+  <div class="spine"></div><div class="spine2"></div>
+  <div id="dots"></div>
+  <div id="app" style="padding-right:20px;"></div>
+</div>
+<input type="file" id="importFile" accept=".json" style="display:none" />
+<script>
+const STORAGE_KEY = "kirana-data-v1";
+let data = { suppliers: [], entries: {} };
+let view = "home", activeId = null, addingSupplier = false, entryOpen = false, entryType = "udhaar";
+let toastTimer = null;
+
+function loadData(){
+  try{
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if(raw) data = JSON.parse(raw);
+  }catch(e){ console.error("load failed", e); }
+}
+function saveData(){
+  try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); }
+  catch(e){ showToast("Save nahi ho paya"); }
+}
+function showToast(msg){
+  const t = document.createElement("div");
+  t.className="toast"; t.textContent = msg;
+  document.body.appendChild(t);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(()=>t.remove(), 2200);
+}
+function uid(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,7); }
+function todayStr(){ return new Date().toISOString().slice(0,10); }
+function fmtDate(iso){
+  const d = new Date(iso+"T00:00:00");
+  const m=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+  return d.getDate()+" "+m[d.getMonth()];
+}
+function fmtAmt(n){ return "₹"+Number(n||0).toLocaleString("en-IN"); }
+function balanceOf(list){ return (list||[]).reduce((b,e)=>b+(e.type==="udhaar"?e.amount:-e.amount),0); }
+function lastDateOf(list){ return (list&&list.length)? list[list.length-1].date : null; }
+
+function addSupplier(){
+  const name = document.getElementById("newName").value.trim();
+  const phone = document.getElementById("newPhone").value.trim();
+  if(!name) return;
+  const s = {id:uid(), name, phone};
+  data.suppliers.push(s);
+  data.entries[s.id] = [];
+  saveData(); addingSupplier=false; showToast("Supplier added"); render();
+}
+function deleteSupplier(id){
+  if(!confirm("Ye supplier aur uski saari entries hata dein?")) return;
+  data.suppliers = data.suppliers.filter(s=>s.id!==id);
+  delete data.entries[id];
+  saveData(); view="home"; showToast("Supplier removed"); render();
+}
+function openSupplier(id){ activeId=id; view="supplier"; entryOpen=false; render(); }
+function goHome(){ view="home"; addingSupplier=false; render(); }
+
+function addEntry(){
+  const amt = parseFloat(document.getElementById("entryAmount").value);
+  if(!amt || amt<=0 || !activeId) return;
+  const note = document.getElementById("entryNote").value.trim();
+  const date = document.getElementById("entryDate").value || todayStr();
+  const e = {id:uid(), type:entryType, amount:amt, note, date};
+  const list = data.entries[activeId] || [];
+  list.push(e);
+  list.sort((a,b)=> a.date<b.date?-1:a.date>b.date?1:0);
+  data.entries[activeId]=list;
+  saveData(); entryOpen=false;
+  showToast(entryType==="udhaar" ? "Credit entry added" : "Payment entry added");
+  render();
+}
+function deleteEntry(id){
+  data.entries[activeId] = (data.entries[activeId]||[]).filter(e=>e.id!==id);
+  saveData(); render();
+}
+
+function buildLedgerMessage(s){
+  const list = data.entries[s.id]||[];
+  const bal = balanceOf(list);
+  let msg = "*"+s.name+"* — Account update\n\n";
+  if(list.length===0){ msg += "No entries yet.\n"; }
+  else{
+    list.forEach(e=>{
+      const sign = e.type==="udhaar"?"Credit":"Payment";
+      const line = fmtDate(e.date)+" — "+sign+": "+fmtAmt(e.amount);
+      msg += (e.note ? line+" ("+e.note+")\n" : line+"\n");
+    });
+  }
+  msg += "\n*Total due: "+fmtAmt(Math.abs(bal))+(bal>0?" (to be paid)":bal<0?" (advance paid)":" (settled)")+"*";
+  return msg;
+}
+function sendWhatsApp(id, quickBalance){
+  const s = data.suppliers.find(x=>x.id===id);
+  if(!s) return;
+  const msg = quickBalance
+    ? "*"+s.name+"* — Balance update\n\nTotal due: "+fmtAmt(Math.abs(balanceOf(data.entries[s.id]||[])))
+    : buildLedgerMessage(s);
+  const digits = (s.phone||"").replace(/[^0-9]/g,"");
+  const base = digits ? ("https://wa.me/"+(digits.length===10?"91"+digits:digits)) : "https://wa.me/";
+  window.open(base+"?text="+encodeURIComponent(msg), "_blank");
+}
+
+// ---- CSV / JSON backup ----
+function downloadBlob(content, filename, type){
+  const blob = new Blob([content], {type});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href=url; a.download=filename; document.body.appendChild(a); a.click();
+  a.remove(); URL.revokeObjectURL(url);
+}
+function csvEscape(v){
+  const s = String(v??"");
+  return /[",\n]/.test(s) ? '"'+s.replace(/"/g,'""')+'"' : s;
+}
+function exportCSV(){
+  let rows = [["Supplier","Date","Type","Amount","Note"]];
+  data.suppliers.forEach(s=>{
+    (data.entries[s.id]||[]).forEach(e=>{
+      rows.push([s.name, e.date, e.type==="udhaar"?"Credit":"Payment", e.amount, e.note||""]);
+    });
+  });
+  const csv = rows.map(r=>r.map(csvEscape).join(",")).join("\n");
+  downloadBlob(csv, "kirana-khata-"+todayStr()+".csv", "text/csv");
+  showToast("CSV file download ho gayi — ise Google Sheets mein import karo");
+}
+function exportJSON(){
+  downloadBlob(JSON.stringify(data,null,2), "kirana-khata-backup-"+todayStr()+".json", "application/json");
+  showToast("Backup file download ho gayi");
+}
+function triggerImport(){ document.getElementById("importFile").click(); }
+document.getElementById("importFile").addEventListener("change", function(ev){
+  const file = ev.target.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = function(){
+    try{
+      const parsed = JSON.parse(reader.result);
+      if(!parsed.suppliers || !parsed.entries) throw new Error("bad format");
+      if(confirm("Ye backup load karne se abhi ka data replace ho jayega. Continue?")){
+        data = parsed; saveData(); showToast("Backup restore ho gaya"); render();
+      }
+    }catch(e){ showToast("Ye file valid backup nahi hai"); }
+  };
+  reader.readAsText(file);
+  ev.target.value = "";
+});
+
+// ---- render ----
+function render(){
+  const dotsWrap = document.getElementById("dots");
+  if(!dotsWrap.dataset.filled){
+    let html="";
+    for(let i=0;i<40;i++) html += `<div class="dot" style="top:${20+i*34}px"></div>`;
+    dotsWrap.innerHTML = html; dotsWrap.dataset.filled="1";
+  }
+  const app = document.getElementById("app");
+  if(view==="home") app.innerHTML = renderHome();
+  else app.innerHTML = renderSupplier();
+}
+
+function renderHome(){
+  const totalBal = data.suppliers.reduce((sum,s)=>sum+balanceOf(data.entries[s.id]||[]),0);
+  let list = data.suppliers.map(s=>{
+    const l = data.entries[s.id]||[];
+    const bal = balanceOf(l);
+    const last = lastDateOf(l);
+    const color = bal>0?"var(--red)":bal<0?"var(--green)":"var(--ink-muted)";
+    return `<button class="row-btn" onclick="openSupplier('${s.id}')">
+      <div>
+        <div style="font-size:16px;font-weight:600;">${escapeHtml(s.name)}</div>
+        <div style="font-size:12px;color:var(--ink-muted);margin-top:1px;">
+          ${l.length} ${l.length===1?"entry":"entries"}${last?" · last "+fmtDate(last):""}
+        </div>
+      </div>
+      <div class="mono" style="font-size:16px;color:${color};">${fmtAmt(Math.abs(bal))}</div>
+    </button>`;
+  }).join("");
+
+  if(data.suppliers.length===0 && !addingSupplier){
+    list = `<div style="text-align:center;color:var(--ink-muted);padding:40px 10px;font-size:14px;">
+      No suppliers added yet.<br/>Tap "+ Add supplier" below to start.</div>`;
+  }
+
+  const addForm = addingSupplier ? `
+    <div class="card" style="margin-top:12px;">
+      <div style="font-size:13px;font-weight:600;margin-bottom:8px;">New supplier</div>
+      <input type="text" id="newName" placeholder="Supplier name" />
+      <input type="tel" id="newPhone" placeholder="Mobile number (for WhatsApp, optional)" />
+      <div style="display:flex;gap:8px;">
+        <button class="btn btn-red" onclick="addSupplier()">Add</button>
+        <button class="btn btn-ghost" onclick="addingSupplier=false;render();">Cancel</button>
+      </div>
+    </div>` : "";
+
+  const addBtn = !addingSupplier ? `
+    <div class="fixed-bottom"><div class="fixed-bottom-inner">
+      <button class="btn btn-ink" style="padding:14px 0;font-size:15px;box-shadow:0 4px 14px rgba(0,0,0,.25);"
+        onclick="addingSupplier=true;render();">+ Add supplier</button>
+    </div></div>` : "";
+
+  return `
+    <div style="padding-top:32px;padding-bottom:16px;">
+      <h1>Kirana Khata</h1>
+      <div class="sub">Supplier credit &amp; payment ledger — works offline</div>
+      <div class="card" style="margin-top:18px;border-left:4px solid ${totalBal>0?'var(--red)':'var(--green)'};">
+        <div class="label">Total due</div>
+        <div class="mono" style="font-size:26px;color:${totalBal>0?'var(--red)':totalBal<0?'var(--green)':'var(--ink)'};margin-top:2px;">
+          ${fmtAmt(Math.abs(totalBal))}
+        </div>
+        <div style="font-size:12px;color:var(--ink-muted);margin-top:2px;">
+          ${totalBal>0?"Owed to suppliers overall":totalBal<0?"Advance paid overall":"Everything is settled"}
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:10px;">
+        <button class="btn btn-outline-green" onclick="exportCSV()">Export CSV (Sheets)</button>
+        <button class="btn btn-ghost" onclick="exportJSON()">Backup (JSON)</button>
+        <button class="btn btn-ghost" onclick="triggerImport()">Restore</button>
+      </div>
+    </div>
+    <div class="pb">${list}${addForm}</div>
+    ${addBtn}
+  `;
+}
+
+function renderSupplier(){
+  const s = data.suppliers.find(x=>x.id===activeId);
+  if(!s){ view="home"; return renderHome(); }
+  const list = data.entries[s.id]||[];
+  const bal = balanceOf(list);
+  const entriesHtml = [...list].reverse().map(e=>`
+    <div style="display:flex;align-items:center;justify-content:space-between;border-bottom:1px dotted var(--line);padding:10px 2px;">
+      <div>
+        <div style="font-size:14px;">${escapeHtml(e.note) || (e.type==="udhaar"?"Goods on credit":"Payment made")}</div>
+        <div style="font-size:11px;color:var(--ink-muted);margin-top:1px;">${fmtDate(e.date)}</div>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <div class="mono" style="font-size:15px;color:${e.type==='udhaar'?'var(--red)':'var(--green)'};">
+          ${e.type==="udhaar"?"+":"−"}${fmtAmt(e.amount)}
+        </div>
+        <button onclick="deleteEntry('${e.id}')" style="background:none;border:none;color:var(--ink-muted);font-size:16px;padding:2px 4px;">×</button>
+      </div>
+    </div>`).join("") || `<div style="color:var(--ink-muted);font-size:13px;padding:20px 2px;">No entries yet. Tap "+ Add entry" below.</div>`;
+
+  const entryForm = entryOpen ? `
+    <div class="card" style="margin-top:14px;">
+      <div style="display:flex;gap:8px;margin-bottom:10px;">
+        <button class="btn" style="border:1px solid var(--red);background:${entryType==='udhaar'?'var(--red)':'transparent'};color:${entryType==='udhaar'?'#fff':'var(--red)'};"
+          onclick="entryType='udhaar';render();">Goods received (credit)</button>
+        <button class="btn" style="border:1px solid var(--green);background:${entryType==='jama'?'var(--green)':'transparent'};color:${entryType==='jama'?'#fff':'var(--green)'};"
+          onclick="entryType='jama';render();">Payment made</button>
+      </div>
+      <input type="number" id="entryAmount" placeholder="Amount (₹)" inputmode="decimal" />
+      <input type="text" id="entryNote" placeholder="Item / note (optional)" />
+      <input type="date" id="entryDate" value="${todayStr()}" />
+      <div style="display:flex;gap:8px;">
+        <button class="btn btn-ink" onclick="addEntry()">Save entry</button>
+        <button class="btn btn-ghost" onclick="entryOpen=false;render();">Cancel</button>
+      </div>
+    </div>` : "";
+
+  const addBtn = !entryOpen ? `
+    <div class="fixed-bottom"><div class="fixed-bottom-inner">
+      <button class="btn btn-gold" style="padding:14px 0;font-size:15px;box-shadow:0 4px 14px rgba(0,0,0,.25);"
+        onclick="entryOpen=true;render();">+ Add entry</button>
+    </div></div>` : "";
+
+  return `
+    <div style="padding-top:24px;padding-bottom:12px;">
+      <button class="link-btn" style="text-decoration:none;margin-bottom:10px;display:block;" onclick="goHome()">← All suppliers</button>
+      <div style="display:flex;align-items:flex-start;justify-content:space-between;">
+        <div>
+          <div style="font-family:'Fraunces',serif;font-size:24px;font-weight:700;">${escapeHtml(s.name)}</div>
+          ${s.phone?`<div style="font-size:12px;color:var(--ink-muted);margin-top:1px;">${escapeHtml(s.phone)}</div>`:""}
+        </div>
+        <button class="link-btn" onclick="deleteSupplier('${s.id}')">Remove</button>
+      </div>
+      <div class="card" style="margin-top:14px;border-left:4px solid ${bal>0?'var(--red)':'var(--green)'};">
+        <div class="label">Balance</div>
+        <div class="mono" style="font-size:22px;color:${bal>0?'var(--red)':bal<0?'var(--green)':'var(--ink)'};">${fmtAmt(Math.abs(bal))}</div>
+        <div style="font-size:12px;color:var(--ink-muted);margin-top:1px;">${bal>0?"To be paid":bal<0?"Advance paid":"Settled"}</div>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:10px;">
+        <button class="btn btn-green" onclick="sendWhatsApp('${s.id}', false)">Send full ledger on WhatsApp</button>
+        <button class="btn btn-outline-green" onclick="sendWhatsApp('${s.id}', true)">Send balance only</button>
+      </div>
+    </div>
+    <div class="pb">
+      <div class="label" style="margin-top:12px;margin-bottom:4px;">Entries</div>
+      ${entriesHtml}
+      ${entryForm}
+    </div>
+    ${addBtn}
+  `;
+}
+
+function escapeHtml(str){
+  const d = document.createElement("div");
+  d.textContent = str||"";
+  return d.innerHTML;
+}
+
+loadData();
+render();
+
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("sw.js").catch(()=>{});
+  });
+}
+</script>
+</body>
+</html>
